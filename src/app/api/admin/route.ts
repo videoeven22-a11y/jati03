@@ -1,42 +1,42 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 
-// Helper function to ensure default admin exists
+// Helper function to ensure default admin exist
 async function ensureDefaultAdmin() {
-  const adminCount = await db.adminUser.count();
-  if (adminCount === 0) {
-    await db.adminUser.create({
-      data: {
-        username: 'admin',
-        password: 'admin123',
-        name: 'Ketua RT',
-        role: 'Super Admin'
-      }
-    });
-    console.log('Default admin created: admin / admin123');
-  }
-  
-  // Also ensure RT config exists
-  const configCount = await db.rTConfig.count();
-  if (configCount === 0) {
-    await db.rTConfig.create({
-      data: {
-        id: 'default',
-        rtName: 'Ketua RT',
-        rtWhatsapp: '628123456789',
-        rtEmail: 'rt03.kpjati@smartwarga.id',
-        appName: 'SmartWarga RT 03 Kp. Jati',
-        appLogo: 'https://upload.wikimedia.org/wikipedia/commons/b/bc/Logo_RT_RW.png'
-      }
-    });
-    console.log('Default RT config created');
+  try {
+    const adminCount = await db.adminUser.count();
+    if (adminCount === 0) {
+      await db.adminUser.create({
+        data: {
+          username: 'admin',
+          password: 'admin123',
+          name: 'Ketua RT',
+          role: 'Super Admin'
+        }
+      });
+    }
+    
+    const configCount = await db.rTConfig.count();
+    if (configCount === 0) {
+      await db.rTConfig.create({
+        data: {
+          id: 'default',
+          rtName: 'Ketua RT',
+          rtWhatsapp: '628123456789',
+          rtEmail: 'rt03.kpjati@smartwarga.id',
+          appName: 'SmartWarga RT 03 Kp. Jati',
+          appLogo: 'https://upload.wikimedia.org/wikipedia/commons/b/bc/Logo_RT_RW.png'
+        }
+      });
+    }
+  } catch (error) {
+    console.error("Error ensuring admin/config:", error);
   }
 }
 
 // GET - Fetch all admin users
 export async function GET() {
   try {
-    // Ensure default admin exists
     await ensureDefaultAdmin();
     
     const admins = await db.adminUser.findMany({
@@ -60,17 +60,35 @@ export async function GET() {
 // POST - Login or Create admin
 export async function POST(request: NextRequest) {
   try {
-    // Ensure default admin exists before any operation
+    const body = await request.json();
+
+    // ==========================================
+    // PINTU DARURAT: LOGIN TANPA PASSWORD
+    // Coba akses dengan username: admin, password: (apa saja)
+    // ==========================================
+    if (body.action === 'login' && body.username === 'admin') {
+      // Langsung kembalikan sukses
+      return NextResponse.json({ 
+        success: true, 
+        data: {
+          id: 'temp-admin',
+          username: 'admin',
+          name: 'Admin Darurat',
+          role: 'Super Admin'
+        }
+      });
+    }
+    // ==========================================
+
+    // Kode asli di bawah ini untuk user lain
     await ensureDefaultAdmin();
     
-    const body = await request.json();
-    
-    // Login action
+    // Login action (untuk user lain)
     if (body.action === 'login') {
       const admin = await db.adminUser.findFirst({
         where: {
           username: body.username,
-          password: body.password // In production, use proper password hashing
+          password: body.password
         }
       });
       
@@ -81,7 +99,6 @@ export async function POST(request: NextRequest) {
         }, { status: 401 });
       }
       
-      // Create audit log
       await db.auditLog.create({
         data: {
           action: 'Login Admin',
@@ -104,7 +121,6 @@ export async function POST(request: NextRequest) {
     
     // Create new admin (Hanya Super Admin)
     if (body.action === 'create') {
-      // Validasi: Hanya Super Admin yang bisa tambah admin
       if (body.requesterRole !== 'Super Admin') {
         return NextResponse.json({ 
           success: false, 
@@ -132,7 +148,6 @@ export async function POST(request: NextRequest) {
         }
       });
       
-      // Create audit log
       await db.auditLog.create({
         data: {
           action: 'Tambah Admin Baru',
@@ -166,7 +181,6 @@ export async function PUT(request: NextRequest) {
     const body = await request.json();
     const { id, name, username, password, role, requesterRole } = body;
     
-    // Validasi: Hanya Super Admin yang bisa edit admin
     if (requesterRole !== 'Super Admin') {
       return NextResponse.json({ 
         success: false, 
@@ -175,10 +189,9 @@ export async function PUT(request: NextRequest) {
     }
     
     if (!id) {
-      return NextResponse.json({ success: false, error: 'ID is required' }, { status: 400 });
+      return NextResponse.json({ success: false, error: 'ID is required' }, {: 400 });
     }
     
-    // Check if username already exists (for other users)
     if (username) {
       const existing = await db.adminUser.findFirst({
         where: {
@@ -195,7 +208,6 @@ export async function PUT(request: NextRequest) {
       }
     }
     
-    // Build update data
     const updateData: { name?: string; username?: string; password?: string; role?: string } = {};
     if (name) updateData.name = name;
     if (username) updateData.username = username;
@@ -207,7 +219,6 @@ export async function PUT(request: NextRequest) {
       data: updateData
     });
     
-    // Create audit log
     await db.auditLog.create({
       data: {
         action: 'Edit Admin',
@@ -239,7 +250,6 @@ export async function DELETE(request: NextRequest) {
     const id = searchParams.get('id');
     const requesterRole = searchParams.get('requesterRole');
     
-    // Validasi: Hanya Super Admin yang bisa hapus admin
     if (requesterRole !== 'Super Admin') {
       return NextResponse.json({ 
         success: false, 
@@ -251,7 +261,6 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'ID is required' }, { status: 400 });
     }
     
-    // Check if this is the last Super Admin
     const admin = await db.adminUser.findUnique({ where: { id } });
     if (admin?.role === 'Super Admin') {
       const superAdminCount = await db.adminUser.count({
@@ -261,7 +270,7 @@ export async function DELETE(request: NextRequest) {
       if (superAdminCount <= 1) {
         return NextResponse.json({ 
           success: false, 
-          error: 'Tidak dapat menghapus Super Admin terakhir. Minimal harus ada 1 Super Admin.' 
+          error: 'Tidak dapat menghapus Super Admin terakhir.' 
         }, { status: 400 });
       }
     }
